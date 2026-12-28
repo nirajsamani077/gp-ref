@@ -3,6 +3,10 @@ import { searchAll } from '../lib/searchIndex'
 import type { UnifiedResult } from '../lib/searchIndex'
 import type { TabId } from '../types'
 import { EDITION } from '../edition'
+import { PdfHitRow, usePdfSearch } from './PdfHits'
+import type { PdfHit } from '../lib/pdfSearch'
+import { BROKEN_DOCS } from '../data/brokenDocs'
+import PdfFrame, { pdfHref } from './PdfFrame'
 
 const NAVY = '#1a365d'
 
@@ -24,8 +28,8 @@ const KIND_META: Record<string, { icon: string; section: string }> = {
 
 // ── PDF Viewer (full-screen overlay within the palette) ────────────────────
 function PdfViewer({
-  url, title, onBack, onClose,
-}: { url: string; title: string; onBack: () => void; onClose: () => void }) {
+  url, title, page, onBack, onClose,
+}: { url: string; title: string; page?: number; onBack: () => void; onClose: () => void }) {
   return (
     <div style={{
       position: 'fixed', inset: 0, zIndex: 1100,
@@ -43,9 +47,9 @@ function PdfViewer({
         <div style={{
           flex: 1, fontSize: 13, fontWeight: 600,
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-        }}>{title}</div>
+        }}>{title}{page ? ` · page ${page}` : ''}</div>
         <a
-          href={url} target="_blank" rel="noopener noreferrer"
+          href={pdfHref(url, page)} target="_blank" rel="noopener noreferrer"
           style={{
             background: 'rgba(255,255,255,0.15)', borderRadius: 8,
             padding: '5px 12px', color: '#fff', fontSize: 12,
@@ -58,7 +62,7 @@ function PdfViewer({
           cursor: 'pointer', fontSize: 13, fontWeight: 600,
         }}>✕ Close</button>
       </div>
-      <iframe src={url} style={{ flex: 1, border: 'none', width: '100%' }} title={title} />
+      <PdfFrame url={url} title={title} page={page} />
     </div>
   )
 }
@@ -70,7 +74,9 @@ export default function CommandPalette({ isOpen, onClose, onNavigate, onAsk }: P
     notes: [], symptoms: [], referrals: [], forms: [], links: [], calculators: [],
   })
   const [activeIdx, setActiveIdx] = useState(0)
-  const [pdf, setPdf] = useState<{ url: string; title: string } | null>(null)
+  const [pdf, setPdf] = useState<{ url: string; title: string; page?: number } | null>(null)
+  const inside = usePdfSearch(isOpen ? query : '')
+  const insideHits = inside.hits.slice(0, 8)
   const inputRef = useRef<HTMLInputElement>(null)
 
   // Scope results to the current edition (Darwin hides notes/symptoms/calculators)
@@ -86,7 +92,7 @@ export default function CommandPalette({ isOpen, onClose, onNavigate, onAsk }: P
 
   // ── Build flat list for keyboard nav ──────────────────────────────────────
   const hasQuery = query.trim().length >= 1
-  const flatItems: Array<{ type: 'ask' } | (UnifiedResult & { _flatIdx: number })> = []
+  const flatItems: Array<{ type: 'ask' } | { type: 'pdf'; hit: PdfHit } | (UnifiedResult & { _flatIdx: number })> = []
   if (hasQuery && EDITION.ask) flatItems.push({ type: 'ask' })
 
   const SECTION_ORDER = ['note', 'symptom', 'referral', 'form', 'link', 'calculator'] as const
@@ -94,6 +100,9 @@ export default function CommandPalette({ isOpen, onClose, onNavigate, onAsk }: P
     ...res.notes, ...res.symptoms, ...res.referrals, ...res.forms, ...res.links, ...res.calculators,
   ]
   allResults.forEach(r => flatItems.push({ ...r, _flatIdx: flatItems.length }))
+
+  const pdfStart = flatItems.length
+  insideHits.forEach(hit => flatItems.push({ type: 'pdf', hit }))
 
   // Map (kind+id) → flatIdx for section rendering
   const idxMap = new Map<string, number>()
@@ -131,6 +140,10 @@ export default function CommandPalette({ isOpen, onClose, onNavigate, onAsk }: P
 
   // ── Pick a result ─────────────────────────────────────────────────────────
   const pick = useCallback((item: typeof flatItems[number]) => {
+    if ('type' in item && item.type === 'pdf') {
+      setPdf({ url: item.hit.url, title: item.hit.title, page: item.hit.page })
+      return
+    }
     if ('type' in item) {
       // Ask AI
       onAsk(query.trim())
@@ -160,7 +173,7 @@ export default function CommandPalette({ isOpen, onClose, onNavigate, onAsk }: P
         onClose()
         break
     }
-    setQuery('')
+    if (r.kind !== 'referral' && r.kind !== 'form') setQuery('')
   }, [query, onAsk, onClose, onNavigate])
 
   // ── Keyboard navigation ───────────────────────────────────────────────────
@@ -182,7 +195,7 @@ export default function CommandPalette({ isOpen, onClose, onNavigate, onAsk }: P
 
   if (!isOpen) return null
 
-  const noResults = query.trim().length >= 2 && allResults.length === 0
+  const noResults = query.trim().length >= 2 && allResults.length === 0 && inside.status !== 'loading' && inside.hits.length === 0
 
   // ── Sections to render ────────────────────────────────────────────────────
   const sections = SECTION_ORDER
@@ -203,6 +216,7 @@ export default function CommandPalette({ isOpen, onClose, onNavigate, onAsk }: P
       <PdfViewer
         url={pdf.url}
         title={pdf.title}
+        page={pdf.page}
         onBack={() => setPdf(null)}
         onClose={() => { setPdf(null); onClose() }}
       />
@@ -257,7 +271,7 @@ export default function CommandPalette({ isOpen, onClose, onNavigate, onAsk }: P
             value={query}
             onChange={e => setQuery(e.target.value)}
             onKeyDown={handleKey}
-            placeholder={EDITION.ask ? 'Search notes, symptoms, referral forms, pathways…' : 'Search referral forms, pathways & links…'}
+            placeholder={EDITION.ask ? 'Search notes, symptoms, referral forms, pathways…' : 'Search forms, pathways, links and inside PDFs…'}
             style={{
               flex: 1, border: 'none', outline: 'none',
               fontSize: 16, color: '#1e293b', fontFamily: 'inherit',
@@ -327,7 +341,7 @@ export default function CommandPalette({ isOpen, onClose, onNavigate, onAsk }: P
               <div style={{ fontSize: 13, color: '#94a3b8', marginTop: 6, lineHeight: 1.5 }}>
                 {EDITION.ask
                   ? <>Notes · Symptoms · Referral forms · Pathways · Links · Calculators<br />or just type a clinical question for AI</>
-                  : <>Referral forms · Pathways & guidance · Links</>}
+                  : <>Referral forms · Pathways & guidance · Links<br />and the text inside every PDF</>}
               </div>
             </div>
           )}
@@ -335,7 +349,7 @@ export default function CommandPalette({ isOpen, onClose, onNavigate, onAsk }: P
           {/* No results */}
           {noResults && (
             <div style={{ padding: '28px 16px', textAlign: 'center', color: '#94a3b8', fontSize: 13 }}>
-              No matches for &ldquo;{query}&rdquo; — press Enter to ask the AI
+              No matches for &ldquo;{query}&rdquo; {EDITION.ask ? '— press Enter to ask the AI' : 'in form names, links or inside the documents'}
             </div>
           )}
 
@@ -396,6 +410,7 @@ export default function CommandPalette({ isOpen, onClose, onNavigate, onAsk }: P
                         ) : (
                           <div style={{ fontSize: 11, color: '#8a9bb0', marginTop: 1 }}>
                             {item.sublabel}
+                            {item.formUrl && BROKEN_DOCS.has(item.formUrl) && <strong style={{ color: '#c53030' }}> · File missing</strong>}
                           </div>
                         )}
                       </div>
@@ -413,6 +428,28 @@ export default function CommandPalette({ isOpen, onClose, onNavigate, onAsk }: P
               </div>
             )
           })}
+
+          {/* Matches in the text of the PDFs */}
+          {inside.status === 'loading' && (
+            <div role="status" style={{ padding: '12px 16px', fontSize: 12.5, color: '#64748b' }}>Loading document text for the first search…</div>
+          )}
+          {inside.status === 'error' && (
+            <div role="alert" style={{ padding: '12px 16px', fontSize: 12.5, color: '#9b2c2c' }}>Couldn’t load the document text, so only titles were searched.</div>
+          )}
+          {insideHits.length > 0 && (
+            <div>
+              <div style={{ padding: '12px 16px 4px', fontSize: 12, fontWeight: 700, color: '#64748b' }}>
+                📄 Inside documents ({inside.hits.length > 8 ? `top 8 of ${inside.hits.length}` : inside.hits.length})
+              </div>
+              {insideHits.map((hit, i) => (
+                <PdfHitRow key={hit.kind + hit.id} hit={hit} active={activeIdx === pdfStart + i}
+                  onHover={() => setActiveIdx(pdfStart + i)} onOpen={() => pick({ type: 'pdf', hit })} />
+              ))}
+              {inside.hits.length > 8 && (
+                <div style={{ padding: '10px 16px', fontSize: 12, color: '#64748b' }}>Add another word to narrow this, or search in Forms to see all of them.</div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Footer hints */}

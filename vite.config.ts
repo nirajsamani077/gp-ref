@@ -7,9 +7,10 @@ import { resolve } from 'node:path'
 // VITE_EDITION=darwin produces the lean "Darwin Os" build at /gp-ref/darwin/;
 // anything else produces the full "GP Os" build at /gp-ref/.
 const EDITION = process.env.VITE_EDITION === 'darwin' ? 'darwin' : 'full'
-const BASE   = EDITION === 'darwin' ? '/gp-ref/darwin/' : '/gp-ref/'
+// VITE_BASE lets a test copy be hosted somewhere other than GitHub Pages.
+const BASE   = process.env.VITE_BASE ?? (EDITION === 'darwin' ? '/gp-ref/darwin/' : '/gp-ref/')
 const TITLE  = EDITION === 'darwin' ? 'Darwin Os' : 'GP Os'
-const OUT    = EDITION === 'darwin' ? 'dist/darwin' : 'dist'
+const OUT    = process.env.VITE_OUT ?? (EDITION === 'darwin' ? 'dist/darwin' : 'dist')
 
 // Rewrite index.html + manifest.json for the current edition (base + title).
 function editionAssets(): Plugin {

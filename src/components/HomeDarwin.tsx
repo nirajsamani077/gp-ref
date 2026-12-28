@@ -75,7 +75,7 @@ export default function HomeDarwin(props: Props) {
           onMouseLeave={e => { e.currentTarget.style.borderColor = '#dde6f0'; e.currentTarget.style.boxShadow = '0 2px 10px rgba(26,54,93,0.05)' }}
         >
           <span style={{ fontSize: 18 }}>🔍</span>
-          <span style={{ flex: 1, textAlign: 'left', color: '#64748b', fontSize: 15 }}>Search forms, pathways & links…</span>
+          <span style={{ flex: 1, textAlign: 'left', color: '#64748b', fontSize: 15 }}>Search forms, pathways, links and inside PDFs…</span>
           <kbd style={{ padding: '2px 8px', borderRadius: 6, border: '1px solid #dde6f0', fontSize: 12, color: '#94a3b8', fontFamily: 'inherit' }}>⌘K</kbd>
         </button>
 

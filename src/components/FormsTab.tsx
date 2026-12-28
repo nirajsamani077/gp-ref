@@ -7,11 +7,14 @@ import { REFERRAL_FORMS, REFERRAL_CATEGORIES, REFERRAL_TRUSTS, REFERRAL_PROVIDER
 import type { ReferralForm } from '../data/referralForms'
 import ReferralGuidance from './ReferralGuidance'
 import { guidanceForForm } from '../data/referralGuidance'
+import { PdfHitRow, usePdfSearch } from './PdfHits'
+import PdfFrame, { pdfHref } from './PdfFrame'
+import { BROKEN_DOCS } from '../data/brokenDocs'
 
 const NAVY = '#1a365d'
 
 type Mode = 'referral' | 'pathway'
-interface OpenDoc { title: string; url: string; referral?: ReferralForm }
+interface OpenDoc { title: string; url: string; page?: number; referral?: ReferralForm }
 
 // Pathways view = existing PILs + UHDB shared-care protocols + extra library docs
 const PATHWAY_DOCS: GPForm[] = [...FORMS, ...SHARED_CARE, ...EXTRA_DOCS]
@@ -122,6 +125,10 @@ export default function FormsTab({ formOpenReq, formsIntent }: {
     })
   }, [search, cat, sourceFilter])
 
+  const inside = usePdfSearch(search, mode === 'referral' ? 'referral' : 'form')
+  const [showAllInside, setShowAllInside] = useState(false)
+  useEffect(() => setShowAllInside(false), [search, mode])
+
   const isReferral = mode === 'referral'
   const results = isReferral ? referralResults : pathwayResults
   const catList = isReferral
@@ -136,8 +143,8 @@ export default function FormsTab({ formOpenReq, formsIntent }: {
       <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px', backgroundColor: NAVY, color: '#fff', flexShrink: 0 }}>
           <button onClick={() => setOpenDoc(null)} style={{ background: 'rgba(255,255,255,0.15)', border: 'none', color: '#fff', borderRadius: 8, padding: '5px 12px', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>← Back</button>
-          <div style={{ flex: 1, fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{openDoc.title}</div>
-          <a href={openDoc.url} target="_blank" rel="noopener noreferrer" style={{ background: 'rgba(255,255,255,0.15)', borderRadius: 8, padding: '5px 12px', color: '#fff', fontSize: 12, textDecoration: 'none', fontWeight: 600, whiteSpace: 'nowrap' }}>↗ Open</a>
+          <div style={{ flex: 1, fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{openDoc.title}{openDoc.page ? ` · page ${openDoc.page}` : ''}</div>
+          <a href={pdfHref(openDoc.url, openDoc.page)} target="_blank" rel="noopener noreferrer" style={{ background: 'rgba(255,255,255,0.15)', borderRadius: 8, padding: '5px 12px', color: '#fff', fontSize: 12, textDecoration: 'none', fontWeight: 600, whiteSpace: 'nowrap' }}>↗ Open</a>
         </div>
         {/* Contextual "how to send" banner (referral forms only) */}
         {tip && (
@@ -151,7 +158,7 @@ export default function FormsTab({ formOpenReq, formsIntent }: {
             <button onClick={() => setShowGuidance(true)} style={{ border: '1px solid #e0c88a', background: '#fff', color: '#92400e', borderRadius: 8, padding: '4px 10px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>Full guidance →</button>
           </div>
         )}
-        <iframe src={openDoc.url} style={{ flex: 1, border: 'none', width: '100%' }} title={openDoc.title} />
+        <PdfFrame url={openDoc.url} title={openDoc.title} page={openDoc.page} />
         {showGuidance && <ReferralGuidance onClose={() => setShowGuidance(false)} />}
       </div>
     )
@@ -189,7 +196,7 @@ export default function FormsTab({ formOpenReq, formsIntent }: {
           <span style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', fontSize: 15, color: '#94a3b8' }}>🔍</span>
           <input
             ref={searchRef} value={search} onChange={e => setSearch(e.target.value)}
-            placeholder={isReferral ? 'Search referral forms — name, trust, condition…' : 'Search flowcharts, pathways, guidelines…'}
+            placeholder={isReferral ? 'Search form names and the text inside them…' : 'Search pathway names and the text inside them…'}
             style={{ width: '100%', boxSizing: 'border-box', paddingLeft: 34, paddingRight: search ? 32 : 12, paddingTop: 9, paddingBottom: 9, border: '1.5px solid #dde6f0', borderRadius: 10, fontSize: 14, outline: 'none', fontFamily: 'inherit', background: '#f7f9fb', color: '#1e293b' }}
             onFocus={e => (e.currentTarget.style.borderColor = NAVY)} onBlur={e => (e.currentTarget.style.borderColor = '#dde6f0')}
           />
@@ -260,6 +267,24 @@ export default function FormsTab({ formOpenReq, formsIntent }: {
           ? (results as ReferralForm[]).map(f => <ReferralCard key={f.id} form={f} onOpen={() => setOpenDoc({ title: f.title, url: f.url, referral: f })} />)
           : (results as GPForm[]).map(f => <PathwayCard key={f.id} form={f} onOpen={() => setOpenDoc({ title: f.title, url: f.url })} />)
         }
+
+        {/* Matches in the text of the PDFs */}
+        {inside.status === 'loading' && <div role="status" style={{ gridColumn: '1/-1', padding: 12, fontSize: 13, color: '#64748b' }}>Loading document text for the first search…</div>}
+        {inside.status === 'error' && <div role="alert" style={{ gridColumn: '1/-1', padding: 12, fontSize: 13, color: '#9b2c2c' }}>Couldn’t load the document text, so only titles were searched.</div>}
+        {inside.hits.length > 0 && (
+          <section style={{ gridColumn: '1/-1', marginTop: 8, background: '#fff', border: '1px solid #e2ecf7', borderRadius: 10, overflow: 'hidden' }}>
+            <h2 style={{ margin: 0, padding: '11px 16px', fontSize: 14, color: NAVY, borderBottom: '1px solid #e2ecf7' }}>
+              Found inside {inside.hits.length} document{inside.hits.length !== 1 ? 's' : ''}
+              {(cat || trust || provider || age || sourceFilter) && <span style={{ fontWeight: 500, color: '#64748b' }}> (filters above don’t apply here)</span>}
+            </h2>
+            {(showAllInside ? inside.hits : inside.hits.slice(0, 15)).map(h => (
+              <PdfHitRow key={h.id} hit={h} onOpen={() => setOpenDoc({ title: h.title, url: h.url, page: h.page, referral: REFERRAL_FORMS.find(f => f.id === h.id) })} />
+            ))}
+            {inside.hits.length > 15 && !showAllInside && (
+              <button onClick={() => setShowAllInside(true)} style={{ width: '100%', padding: 13, border: 'none', background: '#f7f9fb', color: NAVY, fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>Show all {inside.hits.length}</button>
+            )}
+          </section>
+        )}
       </div>
 
       {showGuidance && <ReferralGuidance onClose={() => setShowGuidance(false)} />}
@@ -298,6 +323,7 @@ function ReferralCard({ form, onOpen }: { form: ReferralForm; onOpen: () => void
           {form.trust && <Badge text={form.trust} color="#2b6cb0" title={TRUST_FULL[form.trust]} />}
           {form.provider && <Badge text={form.provider} color="#2c7a7b" />}
           {form.age && <Badge text={form.age} color="#805ad5" />}
+          {BROKEN_DOCS.has(form.url) && <Badge text="File missing" color="#c53030" solid />}
         </div>
       </div>
       <div style={{ flexShrink: 0, color: '#94a3b8', fontSize: 16, alignSelf: 'center' }}>›</div>

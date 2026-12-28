@@ -47,8 +47,15 @@ self.addEventListener('fetch', event => {
     return
   }
 
-  // Static assets (images, PDFs, fonts) → cache-first, fetch & store on miss
-  if (/\.(png|jpe?g|webp|svg|gif|avif|pdf|woff2?)$/i.test(path)) {
+  // PDFs → network-first, so a replaced form is never hidden by an old copy.
+  // The saved copy is used only when offline.
+  if (/\.pdf$/i.test(path)) {
+    event.respondWith(fetchAndCache(req))
+    return
+  }
+
+  // Static assets (images, fonts) → cache-first, fetch & store on miss
+  if (/\.(png|jpe?g|webp|svg|gif|avif|woff2?)$/i.test(path)) {
     event.respondWith(
       caches.match(req).then(cached => cached ?? fetchAndCache(req))
     )

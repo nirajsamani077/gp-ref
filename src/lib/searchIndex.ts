@@ -470,8 +470,14 @@ export function searchAll(query: string, maxPerKind = 4): {
     id:       r.item.id,
   }))
 
+  // Fuzzy title matching alone lets unrelated words through ("hoarseness" found
+  // "Breathlessness"), so keep only real word matches or close misspellings.
+  const words = q.toLowerCase().split(/\s+/).filter(w => w.length >= 2)
+  const genuine = (score: number | undefined, text: string) =>
+    (q.length >= 5 && (score ?? 1) < 0.12) || words.some(w => ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, ' ')}`.includes(` ${w}`))
+
   // Local SES referral forms
-  const referrals: UnifiedResult[] = referralFuse.search(q).slice(0, maxPerKind).map(r => ({
+  const referrals: UnifiedResult[] = referralFuse.search(q).filter(r => genuine(r.score, `${r.item.label} ${r.item.category} ${r.item.trust} ${r.item.keywords}`)).slice(0, maxPerKind).map(r => ({
     kind:     'referral',
     label:    r.item.label,
     sublabel: r.item.trust ? `${r.item.category} · ${r.item.trust}` : r.item.category,
@@ -481,7 +487,7 @@ export function searchAll(query: string, maxPerKind = 4): {
   }))
 
   // Pathways / PILs
-  const forms: UnifiedResult[] = formsFuse.search(q).slice(0, maxPerKind).map(r => ({
+  const forms: UnifiedResult[] = formsFuse.search(q).filter(r => genuine(r.score, `${r.item.label} ${r.item.category} ${r.item.keywords}`)).slice(0, maxPerKind).map(r => ({
     kind:     'form',
     label:    r.item.label,
     sublabel: CAT_LABELS[r.item.category] ?? r.item.category,
