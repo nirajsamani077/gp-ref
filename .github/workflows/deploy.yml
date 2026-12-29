@@ -31,8 +31,6 @@ jobs:
 
       - name: Build full edition (GP Os) → dist/
         run: npm run build
-        env:
-          VITE_ANTHROPIC_API_KEY: ${{ secrets.VITE_ANTHROPIC_API_KEY }}
 
       - name: Build Darwin edition (Darwin Os) → dist/darwin/
         run: npm run build:darwin
